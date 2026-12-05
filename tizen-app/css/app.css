@@ -636,7 +636,6 @@ html[dir=rtl] #player-menu .opt .ico{left:auto;right:20px}
 #player-menu .opt.sync .v{margin-left:auto;color:var(--text-2);font-variant-numeric:tabular-nums}
 html[dir=rtl] #player-menu .opt.sync .v{margin-left:0;margin-right:auto}
 #player-menu .opt.sync.focus .v{color:inherit}
-#player-menu .hint{font-size:var(--t-cap);color:var(--text-2);padding-left:12px;padding-right:12px;margin:-2px 0 12px}
 #player-menu .opt.focus .ico{color:var(--focus-ink)}
 #player-eps{position:absolute;left:0;bottom:0;width:1920px;height:420px;background:linear-gradient(to top,#07080b 70%,rgba(7,8,11,0));z-index:7;transform:translateY(100%);transition:transform 240ms var(--e-out);visibility:hidden}
 #player-eps.open{transform:none;transition:transform var(--d-page) var(--e-emph);visibility:visible}

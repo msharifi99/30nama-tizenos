@@ -270,12 +270,21 @@
 
   /* ---------- lifecycle ---------- */
   var SCRUB_W = 1728, glyphT = null, unState = null, epsOpen = false;
+  // preset hex scaled by the brightness setting, so dimmed white reads as gray (bright HDR scenes hurt with pure white)
+  P.subColor = function () {
+    var c = N.store.get('subColor', '#ffffff'), k = N.store.get('subDim', 1);
+    return 'rgb(' + [1, 3, 5].map(function (i) { return Math.round(parseInt(c.substr(i, 2), 16) * k); }).join(',') + ')';
+  };
+  // shared by Settings > Playback and the player's subtitle tab
+  P.subColors = function () { return [{ v: '#ffffff', label: N.t('cWhite') }, { v: '#ffeb3b', label: N.t('cYellow') }, { v: '#4dd0e1', label: N.t('cCyan') }, { v: '#81c784', label: N.t('cGreen') }]; };
+  P.subDims = function () { return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (k) { return { v: k / 10, label: k * 10 + '%' }; }); };
+  P.subDimGet = function () { return Math.round(N.store.get('subDim', 1) * 10) / 10; }; // snaps values saved by older builds (0.85)
   P.spin = function (on) { $('player-spin').classList.toggle('hidden', !on); };
   P.start = function (post, items, index, resume) {
     if (N.rail && N.rail.open) N.rail.close(false);
     P.post = post; P.items = items; P.resume = resume || null; P.open = true;
     $('player').classList.remove('hidden');
-    $('subtitle').style.fontSize = N.store.get('subSize', 46) + 'px';
+    $('subtitle').style.fontSize = N.store.get('subSize', 46) + 'px'; $('subtitle').style.color = P.subColor();
     document.body.classList.add('playing');
     N.nav.pushHandler(P.onKey);
     P.playIndex(index);
@@ -563,6 +572,16 @@
         });
       };
     }
+    function stepRow(label, list, get, set, wrap) {
+      var r = N.el('div', 'opt f fl sync'), val = N.el('span', 'v');
+      var idx = function () { var c = get(); for (var i = 0; i < list.length; i++) if (list[i].v === c) return i; return 0; };
+      var paint = function () { val.textContent = '‹ ' + list[idx()].label + ' ›'; };
+      var go = function (d) { var i = idx(), j = wrap ? (i + d + list.length) % list.length : Math.max(0, Math.min(list.length - 1, i + d)); if (j !== i) { set(list[j].v); paint(); } };
+      r.appendChild(N.ui.icon('check')); r.appendChild(N.el('span', '', label)); r.appendChild(val); paint();
+      r.onnav = function (dir) { if (dir === 'left' || dir === 'right') { go(ui.step(dir)); return true; } return false; };
+      r.onclick = function () { go(1); };
+      w.appendChild(r);
+    }
     function tab(key, icon, title, fill, enter) { tabs.push({ key: key, icon: icon, title: title, fill: fill, enter: enter }); }
 
     var q = P.qualities(item), urls = {}, pf = P.qPref(), qc = null;
@@ -588,7 +607,11 @@
       r.appendChild(N.ui.icon('check')); r.appendChild(N.el('span', '', N.t('subSync'))); r.appendChild(val); paint();
       r.onnav = function (dir) { if (dir === 'left' || dir === 'right') { P.setSubOff((P.subOffV || 0) + 0.5 * ui.step(dir)); paint(); return true; } return false; };
       r.onclick = function () { P.setSubOff(0); paint(); };
-      w.appendChild(r); w.appendChild(N.el('div', 'hint', N.t('subSyncHint')));
+      w.appendChild(r);
+      // color / brightness: left/right step, applied live; brightness stops at the ends, color wraps
+      var recolor = function () { $('subtitle').style.color = P.subColor(); };
+      stepRow(N.t('subColor'), P.subColors(), function () { return N.store.get('subColor', '#ffffff'); }, function (v) { N.store.set('subColor', v); recolor(); }, true);
+      stepRow(N.t('subBright'), P.subDims(), P.subDimGet, function (v) { N.store.set('subDim', v); recolor(); }, false);
     });
     if (N.snap.can()) tab('photo', 'camera', N.t('photoMode'), function () {
       var b = N.el('div', 'opt f fl'); b.appendChild(N.ui.icon('camera')); b.appendChild(N.el('span', '', N.t('pmOpen')));
