@@ -1329,14 +1329,14 @@
       if (typeof v === 'number' || /^\d{9,13}$/.test(String(v))) { var n = Number(v); if (n < 1e11) n *= 1000; var d = new Date(n); return isNaN(d.getTime()) ? String(v) : d.toISOString().slice(0, 10); }
       return String(v);
     }
-    // option row. opts: values [{v,label}], get(), set(v)
-    function opt(label, values, get, set) {
+    // option row. opts: values [{v,label}], get(), set(v); clamp: arrows stop at the ends instead of wrapping (sliders)
+    function opt(label, values, get, set, clamp) {
       var r = el('div', 'orow f fl'), v = el('div', 'v'), val = el('span', ''), hint = el('span', 'hint', '‹ ›');
       r.appendChild(el('span', '', label)); v.appendChild(hint); v.appendChild(val); r.appendChild(v);
       function paintV() { var cur = get(); for (var i = 0; i < values.length; i++) if (values[i].v === cur) { val.textContent = values[i].label; return i; } val.textContent = values[0].label; return 0; }
-      function cycle(d) { var i = paintV(); i = (i + d + values.length) % values.length; set(values[i].v); paintV(); }
+      function cycle(d, stop) { var i = paintV(), j = stop ? Math.max(0, Math.min(values.length - 1, i + d)) : (i + d + values.length) % values.length; if (j !== i) { set(values[j].v); paintV(); } }
       paintV(); r.onenter = r.onclick = function () { cycle(1); };
-      r.onnav = function (dir) { if (dir === 'left' || dir === 'right') { cycle(ui.step(dir)); return true; } return false; };
+      r.onnav = function (dir) { if (dir === 'left' || dir === 'right') { cycle(ui.step(dir), clamp); return true; } return false; };
       return r;
     }
     function info(label, value) { var r = el('div', 'orow nof'); r.appendChild(el('span', '', label)); r.appendChild(el('div', 'v', value)); return r; }
@@ -1364,9 +1364,14 @@
       playback: function (p) {
         p.appendChild(opt(N.t('defSubs'), [{ v: 'off', label: N.t('off') }, { v: 'fa', label: N.t('persian') }, { v: 'en', label: N.t('english') }],
           function () { return N.store.get('sub', 'off'); }, function (v) { N.store.set('sub', v); }));
-        var sample = el('div', 'subsample', N.t('sample')); sample.style.fontSize = N.store.get('subSize', 46) + 'px';
+        var sample = el('div', 'subsample', N.t('sample')); sample.style.fontSize = N.store.get('subSize', 46) + 'px'; sample.style.color = N.player.subColor();
+        function recolor() { sample.style.color = N.player.subColor(); }
         p.appendChild(opt(N.t('subSize'), [{ v: 38, label: N.t('small') }, { v: 46, label: N.t('medium') }, { v: 54, label: N.t('large') }],
           function () { return N.store.get('subSize', 46); }, function (v) { N.store.set('subSize', v); sample.style.fontSize = v + 'px'; }));
+        p.appendChild(opt(N.t('subColor'), N.player.subColors(),
+          function () { return N.store.get('subColor', '#ffffff'); }, function (v) { N.store.set('subColor', v); recolor(); }));
+        p.appendChild(opt(N.t('subBright'), N.player.subDims(),
+          N.player.subDimGet, function (v) { N.store.set('subDim', v); recolor(); }, true));
         p.appendChild(sample);
         p.appendChild(opt(N.t('dlMode'), [{ v: 'off', label: N.t('dlOff') }, { v: 'menu', label: N.t('dlMenu') }, { v: 'auto', label: N.t('dlAuto') }],
           function () { return N.player.dlMode(); }, function (v) { N.store.set('dlMode', v); }));
@@ -1422,7 +1427,9 @@
       },
       about: function (p) {
         p.appendChild(info('30nama TV', ''));
-        p.appendChild(info(N.t('version'), N.config.version));
+        // config.version is the API client version header (must stay 1.0.0); the real app version is in config.xml.
+        var appVer; try { appVer = window.tizen && tizen.application.getAppInfo().version; } catch (e) {}
+        if (appVer) p.appendChild(info(N.t('version'), appVer));
         p.appendChild(info(N.t('unofficial'), ''));
         p.appendChild(info(N.t('apiHost'), (N.api.host || '').replace(/^https?:\/\//, '').replace(/\/api.*$/, '')));
         p.appendChild(info(N.t('tmdb'), N.tmdb.mock() ? N.t('tmdbMock') : (N.tmdb.token() ? N.t('tmdbOn') : N.t('tmdbOff'))));
