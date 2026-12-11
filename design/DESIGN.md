@@ -377,7 +377,7 @@ y 1036 │  next row header peeks (scroll affordance)
 - **Option rows:** 1000x88, `--surface`, radius `--r-tile`. The label is at the start and the current value is at the end in text-2 with a "‹ ›" hint. Left/Right cycles values in place; OK does the same.
   - **Account:** name, subscription expiry, Sign out (danger text; it confirms with a sheet).
   - **Language:** English / فارسی. Switching re-renders with `dir`. The rail and stage stay mounted.
-  - **Playback:** Default subtitles (Off / فارسی / English), Subtitle size (S/M/L = 38/46/54px), with a live sample line rendered on a dark strip. Also Autoplay next episode (On/Off).
+  - **Playback:** Default subtitles (Off / فارسی / English / فارسی + English), Subtitle size (S/M/L = 38/46/54px), with a live sample line rendered on a dark strip (two lines, fa over en, when the default is both). Also Autoplay next episode (On/Off).
   - **Display:** Reduce motion (adds `body.calm`, disables Ken Burns and auto-advance).
   - **TMDB metadata:** a status row, then a key strip: 4 `--surface` tiles of 8 slots each that fill as the 32-character v3 API Key is typed (the next slot carries the blinking accent caret; a rejected key outlines the tiles in `--danger`; a saved key shows masked except its last 4). Below it is a 16-key hex pad (0–9, a–f, always LTR) with ⌫ / Clear / Keyboard (native IME for a long v4 token), and at the end a 196px white QR tile linking to themoviedb.org/settings/api. Actions: **Check and save** (verifies against TMDB `/authentication` before persisting to `localStorage.tmdbToken`), **Remove key** (confirms), **Clear metadata cache**. Remote number keys, USB keyboards and desktop paste also feed the strip.
   - **About:** version, a "Unofficial client" note, and the active API host.
@@ -408,6 +408,7 @@ OSD states: **hidden** → **peek** (any key: top and bottom chrome, auto-hide a
 
 **Subtitles:**
 - Vz 500, the size from settings, text-1, with `text-shadow:0 0 4px #000,0 2px 6px #000`. Use `line-height:1.4`, and 1.6 for fa.
+- Each language is its own line with its own `lang` and `dir`. In the both mode (offered only when the title has both files), the fa line sits on top of the en line, 0.4em apart, each at 80% of the size setting so the two fit.
 - Position: bottom 110px. While the OSD is visible, subtitles move up with `translateY(-150px)` over 240ms so they never collide with the scrubber.
 
 **Audio and subtitle menu** (Up):
