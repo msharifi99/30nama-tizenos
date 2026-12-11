@@ -76,7 +76,8 @@
     }
   };
   N.lang = N.store.get('lang', 'en');
-  N.t = function (k) { var d = S[N.lang] || S.en; return d[k] !== undefined ? d[k] : (S.en[k] !== undefined ? S.en[k] : k); };
+  // lang (optional): look k up in that language instead of the app's, e.g. the bilingual subtitle sample
+  N.t = function (k, lang) { var d = S[lang || N.lang] || S.en; return d[k] !== undefined ? d[k] : (S.en[k] !== undefined ? S.en[k] : k); };
   N.setLang = function (l) {
     N.lang = l; N.store.set('lang', l);
     document.documentElement.lang = l;

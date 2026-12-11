@@ -1362,10 +1362,16 @@
         }));
       },
       playback: function (p) {
-        p.appendChild(opt(N.t('defSubs'), [{ v: 'off', label: N.t('off') }, { v: 'fa', label: N.t('persian') }, { v: 'en', label: N.t('english') }],
-          function () { return N.store.get('sub', 'off'); }, function (v) { N.store.set('sub', v); }));
-        var sample = el('div', 'subsample', N.t('sample')); sample.style.fontSize = N.store.get('subSize', 46) + 'px'; sample.style.color = N.player.subColor();
+        var sample = el('div', 'subsample'); sample.style.fontSize = N.store.get('subSize', 46) + 'px'; sample.style.color = N.player.subColor();
         function recolor() { sample.style.color = N.player.subColor(); }
+        // one language previews in the app's language; 'both' previews both lines at their smaller size
+        function relines() {
+          var mode = N.store.get('sub', 'off') === 'both' ? 'both' : N.lang;
+          N.player.subLines(sample, mode).forEach(function (line) { line.textContent = N.t('sample', line.lang); });
+        }
+        relines();
+        p.appendChild(opt(N.t('defSubs'), N.player.subModes(['fa', 'en']),
+          function () { return N.store.get('sub', 'off'); }, function (v) { N.store.set('sub', v); relines(); }));
         p.appendChild(opt(N.t('subSize'), [{ v: 38, label: N.t('small') }, { v: 46, label: N.t('medium') }, { v: 54, label: N.t('large') }],
           function () { return N.store.get('subSize', 46); }, function (v) { N.store.set('subSize', v); sample.style.fontSize = v + 'px'; }));
         p.appendChild(opt(N.t('subColor'), N.player.subColors(),

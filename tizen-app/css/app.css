@@ -511,7 +511,7 @@ html[dir=rtl] .orow.sm{padding-right:28px;padding-left:28px}
 .set .tkh{margin:16px 0 10px;font-weight:600}
 .set .tkst.bad{color:var(--danger)}
 .orow.danger{color:var(--danger)}
-.subsample{height:120px;border-radius:var(--r-tile);background:#000;display:flex;align-items:center;justify-content:center;margin-bottom:12px;font-weight:500;text-shadow:0 0 4px #000,0 2px 6px #000;line-height:1.5}
+.subsample{min-height:120px;padding:12px 24px;border-radius:var(--r-tile);background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;margin-bottom:12px;font-weight:500;text-shadow:0 0 4px #000,0 2px 6px #000;line-height:1.5}
 .set .note{font-size:var(--t-cap);color:var(--text-2);margin-top:12px}
 .orow .v.ok{color:var(--good)}
 .orow .v.bad{color:var(--danger)}
