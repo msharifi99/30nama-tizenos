@@ -579,7 +579,10 @@ html[dir=rtl] .modal .btn+.btn{margin-left:0;margin-right:0}
 #player{position:fixed;left:0;top:0;width:1920px;height:1080px;background:#000;z-index:50;overflow:hidden}
 #video{position:absolute;left:0;top:0;width:1920px;height:1080px;background:#000}
 #subtitle{position:absolute;left:100px;right:100px;bottom:110px;text-align:center;font-weight:500;font-size:46px;line-height:1.4;color:var(--text-1);text-shadow:0 0 4px #000,0 2px 6px #000;white-space:pre-line;z-index:3;transition:transform 240ms var(--e-out)}
-html[lang=fa] #subtitle{line-height:1.6}
+#subtitle .sl[lang=fa]{line-height:1.6}
+.sl:empty{display:none}
+.subs2 .sl{font-size:.8em}
+.subs2 .sl+.sl{margin-top:.4em}
 #player.osd-on #subtitle{transform:translateY(-150px)}
 #osd{position:absolute;left:0;top:0;width:1920px;height:1080px;z-index:4;transition:opacity 250ms var(--e-out)}
 #osd.off{opacity:0}
