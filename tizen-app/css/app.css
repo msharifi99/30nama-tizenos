@@ -664,7 +664,7 @@ html[dir=rtl] #upnext .tx{right:346px;left:16px}
 #upnext .u3{font-size:var(--t-cap);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #upnext .ub{position:absolute;left:346px;bottom:16px;display:flex}
 html[dir=rtl] #upnext .ub{left:auto;right:346px}
-#upnext .ub span{height:64px;padding-left:20px;padding-right:20px;border-radius:12px;background:rgba(255,255,255,.12);font-size:var(--t-body);font-weight:600;display:flex;align-items:center;margin-right:8px;position:relative;isolation:isolate}
+#upnext .ub span{height:64px;padding-left:20px;padding-right:20px;border-radius:12px;background:rgba(255,255,255,.12);font-size:var(--t-body);font-weight:600;white-space:nowrap;display:flex;align-items:center;margin-right:8px;position:relative;isolation:isolate}
 html[dir=rtl] #upnext .ub span{padding-right:20px;padding-left:20px;margin-right:0;margin-left:8px}
 #upnext .ub span.focus{background:#fff;color:var(--focus-ink)}
 #upnext .cd{position:absolute;left:0;right:0;bottom:0;height:6px;background:var(--accent);transform:scaleX(0);transform-origin:left}
