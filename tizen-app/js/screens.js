@@ -154,8 +154,20 @@
       var season = c.season || (c.info && c.info.season), ep = c.episode || (c.info && c.info.episode);
       var parts = [];
       if (season && ep) parts.push('S' + season + ' · E' + N.ui.epLabel(ep));
-      if (d && t) parts.push(Math.max(1, Math.round((d - t) / 60)) + ' ' + N.t('minLeft'));
-      return { prog: d ? Math.min(1, t / d) : 0, label: parts.join(' · ') };
+      if (c.caught) parts.push(N.t('cwCaughtUp'));
+      else if (c.fresh) parts.push(N.t('cwNewEp'));
+      else if (d && t) parts.push(Math.max(1, Math.round((d - t) / 60)) + ' ' + N.t('minLeft'));
+      return { prog: c.caught ? 1 : d ? Math.min(1, t / d) : 0, label: parts.join(' · ') };
+    }
+    // a caught-up series got a new episode (N.wp.checkNew): its card shows it now, and moves up on the next visit
+    function cwFresh(id, m) {
+      var r = rowObjs.filter(function (x) { return x.d.key === 'cw'; })[0], i, c, n, pb;
+      if (dead || !r || !m) return;
+      for (i = 0; i < r.cs.length; i++) if (String(r.cs[i]._post.id) === String(id)) break;
+      if (i >= r.cs.length) return;
+      c = r.cs[i]; r.d.raw[i] = { continue_watching: m }; n = cwNorm(r.d.raw[i]);
+      if (c._mq) ui.mqText(c._mq, n.label || N.title(c._post));
+      pb = c.querySelector('.prog'); if (pb) c.removeChild(pb);
     }
 
     function build(h, cwPosts, cwRaw, tmHeroes) {
@@ -212,6 +224,7 @@
       else if (cards[0]) N.nav.focus(cards[0][0], true);
       advT = setInterval(autoAdvance, 1000);
       tmSetup();
+      if (N.isLoggedIn()) setTimeout(function () { if (!dead) N.wp.checkNew(cwFresh); }, 4000); // after Home's own requests
     }
 
     // one row = {d, row, tr, cs, ws}; d.posts are cards in order. Closures resolve the row index lazily (rows can be inserted above).

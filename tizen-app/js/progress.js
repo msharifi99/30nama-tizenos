@@ -31,6 +31,8 @@
       var t = Number(r.time) || 0;
       if (!best || i > best.idx || (i === best.idx && t > best.time)) best = { file_id: (items[i].info || {}).file_id, time: t, duration: Number(r.duration) || 0, idx: i };
     });
+    // an episode watched to the end (credits) resumes as the start of the next one, like Continue Watching shows it
+    if (best && best.duration > 0 && best.time / best.duration >= 0.95 && items[best.idx + 1]) best = { file_id: (items[best.idx + 1].info || {}).file_id, time: 0, duration: 0, idx: best.idx + 1 };
     return best;
   };
 })();

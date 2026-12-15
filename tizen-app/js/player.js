@@ -302,6 +302,9 @@
     P.reportNow();
     clearTimeout(P.reportT);
     if (P.be) P.be.stop();
+    // Until the new backend has loaded, no progress is reported: the stopped one (AVPlay keeps its last position) would
+    // otherwise send the old episode's position for the new one, e.g. while a download link is being checked.
+    P.loading = true; clearInterval(P.hbTimer);
     if (!o.keepFail) P.failed = {};
     if (!o.keepSub) P.speed = 1; // speed resets per playback (new title / episode); quality switches and fallbacks keep it
     P.index = i; P.paused = false; P.cues = []; P.subLang = o.keepSub ? P.subLang : N.store.get('sub', 'off');
@@ -431,7 +434,8 @@
     if (wpBusy && !final) return;
     wpBusy++;
     function send() { wpBusy--; sendReport(p, !!final, 0); }
-    wpChain = wpChain.then(function () { return N.wp.sync(p, info, P.post); }).then(send, send);
+    var nx = (P.items[P.index + 1] || {}).info; // lets Continue Watching move on to it once this episode is finished
+    wpChain = wpChain.then(function () { return N.wp.sync(p, info, P.post, nx); }).then(send, send);
   };
   P.reportNow = function () { if (P.be && P.be.time() > 1) P.report(true); };
 
