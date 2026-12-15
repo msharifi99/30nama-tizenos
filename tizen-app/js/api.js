@@ -335,16 +335,23 @@
 
   /* Watch progress. The backend sometimes drops observer reports, so stream.continue_watching can point at an older episode.
      wpLocal = what we last reported per post, wpServer = what the server last returned; both carry `at`, the time that value
-     last changed (for the server: when we first saw it). Details resumes from whichever is newer. */
-  var wp = N.wp = {}, WP_MAX = 100;
-  function wpRec(c, at) { return { file_id: String(c.file_id), time: Number(c.time) || 0, duration: Number(c.duration) || 0, at: at }; }
+     last changed (for the server: when we first saw it). Our own record wins wherever we have one (see wp.pick). */
+  var wp = N.wp = {}, WP_MAX = 100, WP_DONE = 0.95;
+  function wpRec(c, at) {
+    var r = { file_id: String(c.file_id), time: Number(c.time) || 0, duration: Number(c.duration) || 0, at: at };
+    var s = c.season || (c.info && c.info.season), e = c.episode || (c.info && c.info.episode);
+    if (s) r.season = s;
+    if (e) r.episode = e;
+    return r;
+  }
   function wpSame(a, b) { return !!(a && b) && String(a.file_id) === String(b.file_id) && Math.floor(Number(a.time) || 0) === Math.floor(Number(b.time) || 0); }
   function wpPut(key, postId, rec) {
-    var m = N.store.get(key, {}), ids = Object.keys(m);
-    m[String(postId)] = rec;
-    if (ids.length >= WP_MAX) {
+    var m = N.store.get(key, {}), id = String(postId), ids;
+    m[id] = rec;
+    ids = Object.keys(m);
+    if (ids.length > WP_MAX) {
       ids.sort(function (a, b) { return (m[a].at || 0) - (m[b].at || 0); });
-      for (var i = 0; i <= ids.length - WP_MAX; i++) if (ids[i] !== String(postId)) delete m[ids[i]];
+      for (var i = 0, n = ids.length - WP_MAX; i < ids.length && n > 0; i++) if (ids[i] !== id) { delete m[ids[i]]; n--; }
     }
     N.store.set(key, m);
   }
@@ -357,68 +364,116 @@
     if (!prev) cur.at = 0;
     wpPut('wpServer', postId, cur);
   };
-  // compact copy of a post, enough for a Continue Watching card + billboard when the server's list lacks it
+  /* Compact copies of the posts Continue Watching has shown (from the server's list, or played here), so a title stays in
+     the row when the server's list later leaves it out. Kept while we hold a local or server record for the post. */
   var wpPostSaved = {};
-  function wpSavePost(post) {
-    if (!post || !post.id || wpPostSaved[post.id]) return;
-    wpPostSaved[post.id] = 1;
-    var m = N.store.get('wpPosts', {}), loc = N.store.get('wpLocal', {}), po = post.options || {};
-    m[String(post.id)] = { id: post.id, title: post.title, plot: post.plot, image: post.image, score: post.score, info: post.info, genre: post.genre, options: { is_series: po.is_series } };
-    Object.keys(m).forEach(function (k) { if (k !== String(post.id) && !loc[k]) delete m[k]; });
+  function wpSavePosts(posts) {
+    var m = N.store.get('wpPosts', {}), add = false;
+    posts.forEach(function (post) {
+      if (!post || !post.id || wpPostSaved[post.id]) return;
+      wpPostSaved[post.id] = 1; add = true;
+      var po = post.options || {};
+      m[String(post.id)] = { id: post.id, title: post.title, plot: post.plot, image: post.image, score: post.score, info: post.info, genre: post.genre, options: { is_series: po.is_series } };
+    });
+    if (!add) return;
+    var loc = N.store.get('wpLocal', {}), srv = N.store.get('wpServer', {});
+    Object.keys(m).forEach(function (k) { if (!loc[k] && !srv[k]) delete m[k]; });
     N.store.set('wpPosts', m);
   }
   // record the server's current value first, so the local record written after it is always the newer one.
-  // `info` (season/episode) and `post` are only kept locally, never sent with the report.
-  wp.sync = function (p, info, post) {
+  // `info` (season/episode), `next` (the info of the episode after it) and `post` are only kept locally, never sent with the report.
+  wp.sync = function (p, info, post, next) {
     return timeout(api.call('stream', { post_id: p.post_id, free_stream: 0 }, { noRetry: true }), 5000, 'stream').then(function (j) {
       if (j && j.success && j.result) wp.observe(p.post_id, j.result.continue_watching);
     }).catch(function () {}).then(function () {
       var rec = wpRec(p, Date.now());
       if (info && info.season) rec.season = info.season;
       if (info && info.episode) rec.episode = info.episode;
+      if (next && next.file_id !== undefined && next.file_id !== null && next.file_id !== '') rec.next = { file_id: String(next.file_id), season: next.season, episode: next.episode };
       wpPut('wpLocal', p.post_id, rec);
-      wpSavePost(post);
+      wpSavePosts([post]);
     });
   };
+  // This app is the only place the account watches from, so our own record is the truth wherever we have one;
+  // the server's value only fills in titles we have no record of.
   wp.pick = function (postId, c) {
     wp.observe(postId, c);
-    var loc = N.store.get('wpLocal', {})[String(postId)], srv = N.store.get('wpServer', {})[String(postId)];
-    var r = loc && (!srv || loc.at >= srv.at) ? loc : srv;
+    var r = N.store.get('wpLocal', {})[String(postId)] || N.store.get('wpServer', {})[String(postId)];
     return r ? { file_id: r.file_id, time: r.time, duration: r.duration } : null;
   };
-  /* Home's Continue Watching: apply our newer local progress to the server's list. Entries where the local record wins
-     and disagrees with the server move up by the time we watched them (the server's order is kept among the rest);
-     recent local watches the server has never shown us are added from the saved post copy. A post the server did
-     show us before and now leaves out was removed or finished there, so it stays out.
-     Returns { posts, raw } with raw[i] describing posts[i]. */
-  var WP_ADD_MS = 14 * 864e5;
+  function wpFinished(r) { return r.duration > 0 && r.time / r.duration >= WP_DONE; }
+  /* What a Continue Watching card shows for record r. An episode watched to WP_DONE moves the card to the next episode
+     (fresh: found by wp.checkNew after the series was caught up). A series whose last episode is watched stays, marked
+     caught up, so a new episode has somewhere to show up; only a finished movie gives null. */
+  function wpShow(r, series) {
+    if (!wpFinished(r)) return { file_id: r.file_id, time: r.time, duration: r.duration, season: r.season, episode: r.episode };
+    if (r.next) return { file_id: r.next.file_id, time: 0, duration: 0, season: r.next.season, episode: r.next.episode, fresh: r.newAt ? 1 : 0 };
+    if (series) return { file_id: r.file_id, time: r.time, duration: r.duration, season: r.season, episode: r.episode, caught: 1 };
+    return null;
+  }
+  function wpSeries(p) { return !!(p && p.options && p.options.is_series); }
+  /* Home's Continue Watching, from our own records first: every title we have a record for is shown from it, whether or
+     not the server's list still has it (the backend loses entries now and then), until it is finished (a movie) or
+     removed with a long OK. Entries of the server's list we have no record for are shown as the server gives them.
+     Newest first (a new episode counts as new); ties keep the server's order. Returns { posts, raw } with raw[i] describing posts[i]. */
   wp.cw = function (posts, raw) {
-    var loc = N.store.get('wpLocal', {}), now = Date.now(), seen = {}, front = [], rest = [];
+    var seen = {}, out = [];
     posts.forEach(function (p, i) {
-      var r0 = raw[i] || p, c = r0.continue_watching || r0, id = String(p.id);
+      var r0 = raw[i] || p, c = r0.continue_watching || r0;
+      if (c && c.file_id) wp.observe(String(p.id), c);
+    });
+    wpSavePosts(posts);
+    var loc = N.store.get('wpLocal', {}), srvAll = N.store.get('wpServer', {}), saved = N.store.get('wpPosts', {});
+    function add(p, id, r0) {
+      if (seen[id]) return;
       seen[id] = 1;
-      if (c && c.file_id) wp.observe(id, c);
-      var l = loc[id], srv = N.store.get('wpServer', {})[id];
-      if (l && (!srv || l.at >= srv.at) && !(c && c.file_id && wpSame(l, c))) {
-        var m = { file_id: l.file_id, time: l.time, duration: l.duration, season: l.season, episode: l.episode };
-        if (!m.season && c && String(c.file_id) === l.file_id) { m.season = c.season || (c.info && c.info.season); m.episode = c.episode || (c.info && c.info.episode); }
-        front.push({ p: p, r: { continue_watching: m }, at: l.at });
-      } else rest.push({ p: p, r: r0, at: (srv && srv.at) || 0 });
-    });
-    var saved = N.store.get('wpPosts', {});
-    Object.keys(loc).forEach(function (id) {
-      var l = loc[id], srv = N.store.get('wpServer', {})[id];
-      if (seen[id] || srv || !saved[id] || now - (l.at || 0) > WP_ADD_MS) return;
-      if (l.duration && l.time / l.duration >= 0.95) return; // finished: the server drops those too
-      front.push({ p: saved[id], r: { continue_watching: l }, at: l.at });
-    });
-    front.sort(function (a, b) { return b.at - a.at; });
-    var all = [], fi = 0, ri = 0;
-    while (fi < front.length || ri < rest.length) {
-      if (ri >= rest.length || (fi < front.length && front[fi].at >= rest[ri].at)) all.push(front[fi++]); else all.push(rest[ri++]);
+      var l = loc[id], srv = srvAll[id], m;
+      if (l) {
+        m = wpShow(l, wpSeries(p));
+        if (m) out.push({ p: p, r: { continue_watching: m }, at: Math.max(l.at || 0, l.newAt || 0), i: out.length });
+      } else if (r0) out.push({ p: p, r: r0, at: (srv && srv.at) || 0, i: out.length });
+      else if (srv && (m = wpShow(srv, wpSeries(p)))) out.push({ p: p, r: { continue_watching: m }, at: srv.at || 0, i: out.length });
     }
-    return { posts: all.map(function (x) { return x.p; }), raw: all.map(function (x) { return x.r; }) };
+    posts.forEach(function (p, i) { add(p, String(p.id), raw[i] || p); });
+    Object.keys(loc).concat(Object.keys(srvAll)).forEach(function (id) { if (saved[id]) add(saved[id], id, null); });
+    out.sort(function (a, b) { return (b.at - a.at) || (a.i - b.i); });
+    return { posts: out.map(function (x) { return x.p; }), raw: out.map(function (x) { return x.r; }) };
   };
+  /* Caught-up series (last episode watched, no next known): ask the stream list, at most every 6 h per title and a few
+     titles per call, in the background, whether an episode came out after it. A found one becomes the record's `next`
+     (and counts as new for the row's order); onFound(postId, cw) gets what the card should show now. */
+  var WP_CHECK_MS = 6 * 3600000, WP_CHECK_N = 3;
+  wp.checkNew = function (onFound) {
+    var loc = N.store.get('wpLocal', {}), saved = N.store.get('wpPosts', {}), now = Date.now();
+    var ids = Object.keys(loc).filter(function (id) {
+      var l = loc[id];
+      return wpSeries(saved[id]) && !l.next && wpFinished(l) && now - (l.chk || 0) > WP_CHECK_MS;
+    }).sort(function (a, b) { return (loc[b].at || 0) - (loc[a].at || 0); }).slice(0, WP_CHECK_N);
+    return ids.reduce(function (chain, id) {
+      return chain.then(function () {
+        return api.call('stream', { post_id: id, free_stream: 0 }, { bg: true, noRetry: true }).then(function (j) {
+          var items = (j && j.success && j.result && j.result.hls instanceof Array) ? j.result.hls.slice() : null;
+          var m = N.store.get('wpLocal', {}), l = m[id];
+          if (!l || l.next || !wpFinished(l)) return; // played or removed meanwhile
+          l.chk = Date.now();
+          if (items && N.ui && N.ui.epCmp) {
+            items.sort(N.ui.epCmp);
+            var k = wpIndex(items, l), nx = k >= 0 && items[k + 1] && items[k + 1].info;
+            if (nx && nx.file_id !== undefined && nx.file_id !== null && nx.file_id !== '') { l.next = { file_id: String(nx.file_id), season: nx.season, episode: nx.episode }; l.newAt = l.chk; }
+          }
+          N.store.set('wpLocal', m);
+          if (l.next && onFound) onFound(id, wpShow(l, true));
+        }, function () {});
+      });
+    }, Promise.resolve());
+  };
+  // index in items (sorted) of record r: by file_id, else by season + episode
+  function wpIndex(items, r) {
+    var i, info;
+    for (i = 0; i < items.length; i++) { info = items[i].info; if (info && String(info.file_id) === String(r.file_id)) return i; }
+    if (r.episode) for (i = 0; i < items.length; i++) { info = items[i].info || {}; if (String(info.episode) === String(r.episode) && String(info.season || 1) === String(r.season || 1)) return i; }
+    return -1;
+  }
   // remove a title from the server's Continue Watching; our own progress for it goes too, or wp.cw would bring it back
   wp.dismiss = function (postId) {
     return api.get('continue_watching_dismiss', { id: postId }).then(function (r) {
