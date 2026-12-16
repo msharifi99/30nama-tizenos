@@ -582,7 +582,7 @@ html[dir=rtl] .modal .btn+.btn{margin-left:0;margin-right:0}
 #subtitle .sl[lang=fa]{line-height:1.6}
 .sl:empty{display:none}
 .subs2 .sl{font-size:.8em}
-.subs2 .sl+.sl{margin-top:.4em}
+.subs2 .sl+.sl{margin-top:1em}
 #player.osd-on #subtitle{transform:translateY(-150px)}
 #osd{position:absolute;left:0;top:0;width:1920px;height:1080px;z-index:4;transition:opacity 250ms var(--e-out)}
 #osd.off{opacity:0}
