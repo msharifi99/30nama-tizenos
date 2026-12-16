@@ -408,7 +408,7 @@ OSD states: **hidden** → **peek** (any key: top and bottom chrome, auto-hide a
 
 **Subtitles:**
 - Vz 500, the size from settings, text-1, with `text-shadow:0 0 4px #000,0 2px 6px #000`. Use `line-height:1.4`, and 1.6 for fa.
-- Each language is its own line with its own `lang` and `dir`. In the both mode (offered only when the title has both files), the fa line sits on top of the en line, 0.4em apart, each at 80% of the size setting so the two fit.
+- Each language is its own line with its own `lang` and `dir`. In the both mode (offered only when the title has both files), the fa line sits on top of the en line, 1em apart, each at 80% of the size setting so the two fit.
 - Position: bottom 110px. While the OSD is visible, subtitles move up with `translateY(-150px)` over 240ms so they never collide with the scrubber.
 
 **Audio and subtitle menu** (Up):
