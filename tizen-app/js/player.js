@@ -3,7 +3,7 @@
   var K = N.keys, $ = N.$, ui = N.ui;
   var P = N.player = {
     open: false, items: [], index: 0, post: null, be: null, paused: false,
-    speed: 1, cues: [], subLang: 'off', subCache: {}, hbTimer: null, tickTimer: null, osdTimer: null,
+    speed: 1, tracks: [], subLang: 'off', subCache: {}, hbTimer: null, tickTimer: null, osdTimer: null,
     menuOpen: false, seekAcc: 0, seekTimer: null, skip: null, resume: null, last: null, reportT: null
   };
   var hasAV = function () { return !!(window.webapis && window.webapis.avplay); };
@@ -231,16 +231,45 @@
     cues.sort(function (a, b) { return a.s - b.s; });
     return cues;
   };
-  P.setSub = function (lang) {
-    P.subLang = lang; P.cues = []; $('subtitle').textContent = '';
-    if (lang === 'off') return Promise.resolve();
-    var item = P.items[P.index], u = item && item.file && subUrl(item.file.subtitle && item.file.subtitle[lang]);
-    if (!u) return Promise.resolve();
-    if (P.subCache[u]) { P.cues = P.subCache[u]; return Promise.resolve(); }
-    return fetch(N.proxied(u)).then(function (r) { return r.text(); }).then(function (t) {
-      P.subCache[u] = P.parseVTT(t); if (P.subLang === lang) P.cues = P.subCache[u];
-    }).catch(function () { N.toast(N.t('subFailed')); });
+  // subtitle mode: 'off', 'en', 'fa' or 'both' (top to bottom in DUAL order)
+  var DUAL = ['fa', 'en'];
+  function modeLangs(mode) { return mode === 'both' ? DUAL : (mode === 'en' || mode === 'fa') ? [mode] : []; }
+  // one line per language with its own direction; .subs2 shrinks the lines so two languages fit
+  P.subLines = function (box, mode) {
+    var langs = modeLangs(mode);
+    box.innerHTML = ''; box.classList.toggle('subs2', langs.length > 1);
+    return langs.map(function (l) {
+      var e = N.el('div', 'sl'); e.lang = l; e.dir = l === 'fa' ? 'rtl' : 'ltr'; box.appendChild(e); return e;
+    });
   };
+  // choices for the given languages, in that order: shared by Settings > Playback and the player's subtitle tab
+  P.subModes = function (langs) {
+    var out = [{ v: 'off', label: N.t('off') }];
+    langs.forEach(function (l) { out.push({ v: l, label: N.t(l === 'en' ? 'english' : 'persian') }); });
+    if (langs.length > 1) out.push({ v: 'both', label: N.t('subBoth') });
+    return out;
+  };
+  // the saved mode narrowed to what this item has: 'both' with only one language shows that one
+  function fitMode(mode, avail) {
+    if (mode === 'both') return avail.length > 1 ? mode : avail[0] || 'off';
+    return avail.indexOf(mode) >= 0 ? mode : 'off';
+  }
+  // a fetch still running after the mode or episode changed fills a track that is no longer shown
+  function loadCues(item, track) {
+    var u = item && item.file && subUrl(item.file.subtitle && item.file.subtitle[track.lang]);
+    if (!u) return;
+    if (P.subCache[u]) { track.cues = P.subCache[u]; return; }
+    fetch(N.proxied(u)).then(function (r) { return r.text(); }).then(function (t) {
+      P.subCache[u] = P.parseVTT(t); track.cues = P.subCache[u];
+    }).catch(function () { N.toast(N.t('subFailed')); });
+  }
+  P.setSub = function (mode) {
+    var item = P.items[P.index];
+    P.subLang = mode;
+    P.tracks = P.subLines($('subtitle'), mode).map(function (el) { return { lang: el.lang, cues: [], el: el }; });
+    P.tracks.forEach(function (track) { loadCues(item, track); });
+  };
+  function clearSub() { P.tracks = []; P.subLines($('subtitle'), 'off'); }
   // subtitle sync offset (s, + = subtitles later), remembered per title + source (stream vs each download file)
   function offKey() {
     var item = P.items[P.index], id = (item && item.info && item.info.file_id) || '';
@@ -253,14 +282,18 @@
     var ks = Object.keys(m); while (ks.length > 300) delete m[ks.shift()];
     N.store.set('subOff', m); P.subOffV = v; renderSub(P.be ? P.be.time() : 0);
   };
+  function cueText(cs, t) {
+    var lo = 0, hi = cs.length - 1, idx = -1;
+    while (lo <= hi) { var mid = (lo + hi) >> 1; if (cs[mid].s <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1; }
+    for (var j = idx; j >= 0 && j > idx - 4; j--) if (cs[j].e > t) return cs[j].t;
+    return '';
+  }
   function renderSub(t) {
-    var cs = P.cues, txt = ''; t -= P.subOffV || 0;
-    if (cs.length) {
-      var lo = 0, hi = cs.length - 1, idx = -1;
-      while (lo <= hi) { var mid = (lo + hi) >> 1; if (cs[mid].s <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1; }
-      for (var j = idx; j >= 0 && j > idx - 4; j--) if (cs[j].e > t) { txt = cs[j].t; break; }
-    }
-    var el = $('subtitle'); if (el._t !== txt) { el._t = txt; el.textContent = txt; }
+    t -= P.subOffV || 0;
+    P.tracks.forEach(function (track) {
+      var txt = cueText(track.cues, t);
+      if (track.el._t !== txt) { track.el._t = txt; track.el.textContent = txt; }
+    });
   }
   function availableSubs(item) {
     var s = item && item.file && item.file.subtitle, out = [];
@@ -304,8 +337,8 @@
     if (P.be) P.be.stop();
     if (!o.keepFail) P.failed = {};
     if (!o.keepSub) P.speed = 1; // speed resets per playback (new title / episode); quality switches and fallbacks keep it
-    P.index = i; P.paused = false; P.cues = []; P.subLang = o.keepSub ? P.subLang : N.store.get('sub', 'off');
-    $('subtitle').textContent = ''; P.hideSkip(); P.hideUpNext(true); P.closeEps(true);
+    P.index = i; P.paused = false; P.subLang = o.keepSub ? P.subLang : N.store.get('sub', 'off');
+    clearSub(); P.hideSkip(); P.hideUpNext(true); P.closeEps(true);
     var m3u8 = o.url || (item.file && P.pickUrl(item.file.m3u8));
     if (typeof m3u8 === 'string') m3u8 = trim(m3u8);
     if (!m3u8 || typeof m3u8 !== 'string') { var raw = ''; try { raw = JSON.stringify(item.file && item.file.m3u8).slice(0, 160); } catch (e) {} N.toast(N.t('noStream') + ' ' + raw, 6000); return P.close(); }
@@ -337,9 +370,7 @@
     P.loading = true;
     try { P.be.load(m3u8, start, function () {
       P.loading = false; clearTimeout(P.loadT);
-      var subs = availableSubs(item);
-      var want = P.subLang; if (want !== 'off' && subs.indexOf(want) < 0) want = 'off';
-      P.setSub(want); P.applySpeed(P.speed, true); P.showOsd();
+      P.setSub(fitMode(P.subLang, availableSubs(item))); P.applySpeed(P.speed, true); P.showOsd();
       // The first regular heartbeat is 10 s away. Report shortly after playback
       // begins so a newly autoplayed episode is persisted even when it is exited
       // before that first heartbeat.
@@ -369,7 +400,7 @@
     N.snap.close(); P.closeMenu(true); P.closeEps(true); P.hideUpNext(true); P.hideSkip();
     P.open = false; $('player').classList.add('hidden'); document.body.classList.remove('playing');
     $('player').classList.remove('osd-on'); $('osd').classList.add('off');
-    $('subtitle').textContent = '';
+    clearSub();
     N.nav.popHandler(P.onKey);
     if (N.onPlayerClosed) N.onPlayerClosed();
   };
@@ -596,8 +627,7 @@
     var audio = P.be.audioTracks();
     if (audio.length) tab('audio', 'audio', N.t('audio'), opts(audio, function (o) { P.be.setAudio(o.id); }));
     tab('speed', 'speed', N.t('speed'), opts([1, 1.25, 1.5, 2].map(function (x) { return { id: x, label: x + 'x', sel: P.speed === x }; }), function (o) { P.applySpeed(o.id); }));
-    var sopts = [{ id: 'off', label: N.t('off'), sel: P.subLang === 'off' }];
-    availableSubs(item).forEach(function (l) { sopts.push({ id: l, label: l === 'en' ? N.t('english') : N.t('persian'), sel: P.subLang === l }); });
+    var sopts = P.subModes(availableSubs(item)).map(function (m) { return { id: m.v, label: m.label, sel: P.subLang === m.v }; });
     var subFill = opts(sopts, function (o) { N.store.set('sub', o.id); P.setSub(o.id); });
     tab('subs', 'cc', N.t('subtitles'), function () {
       subFill();
