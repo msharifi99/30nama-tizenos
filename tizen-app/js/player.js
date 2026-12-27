@@ -4,7 +4,8 @@
   var P = N.player = {
     open: false, items: [], index: 0, post: null, be: null, paused: false,
     speed: 1, cues: [], subLang: 'off', subCache: {}, hbTimer: null, tickTimer: null, osdTimer: null,
-    menuOpen: false, seekAcc: 0, seekTimer: null, skip: null, resume: null, last: null, reportT: null
+    menuOpen: false, seekAcc: 0, seekTimer: null, skip: null, resume: null, last: null, reportT: null,
+    subWant: 'off', fileCue: null
   };
   var hasAV = function () { return !!(window.webapis && window.webapis.avplay); };
 
@@ -33,7 +34,7 @@
           onstreamcompleted: function () { P.onEnded(); },
           onevent: function () {},
           onerror: function (err) { P.onError(String(err)); },
-          onsubtitlechange: function () {}
+          onsubtitlechange: function (dur, text) { P.onFileSub(text, Number(dur) || 0); }
         });
         av.prepareAsync(function () {
           if (isDirectUrl(url)) { // TVs can't decode DTS / TrueHD: no playable audio track = skip this file
@@ -73,6 +74,24 @@
         return out;
       },
       setAudio: function (id) { try { av.setSelectTrack('AUDIO', id); } catch (e) {} },
+      // subtitle tracks muxed into a download file (mkv); AVPlay hands their lines to onsubtitlechange
+      textTracks: function () {
+        var out = [];
+        try {
+          var info = av.getTotalTrackInfo();
+          for (var i = 0; i < info.length; i++) if (info[i].type === 'TEXT') {
+            var x = info[i].extra_info;
+            if (typeof x === 'string') { try { x = JSON.parse(x); } catch (e) { x = null; } }
+            x = x || {};
+            out.push({ id: info[i].index, lang: x.track_lang || x.language || x.lang || x.track_language || x.language_code || '' });
+          }
+        } catch (e) {}
+        return out;
+      },
+      setText: function (id) {
+        try { av.setSilentSubtitle(id === null); } catch (e) {}
+        if (id !== null) { try { av.setSelectTrack('TEXT', id); } catch (e) {} }
+      },
       // Speed: AVPlay's setSpeed() is documented for integer factors only (-8..8). Many models throw on 1.25/1.5
       // (and some mute audio at 2x), so we try the value as given, and report failure so the caller can fall back to 1x.
       setSpeed: function (x) { try { av.setSpeed(x); return true; } catch (e) { return false; } },
@@ -120,6 +139,8 @@
         return hls.audioTracks.map(function (t, i) { return { id: i, label: langName(t.lang) || t.name || ('Track ' + (i + 1)) }; });
       },
       setAudio: function (id) { if (hls) hls.audioTrack = id; },
+      textTracks: function () { return []; },
+      setText: function () {},
       setSpeed: function (x) { try { v.playbackRate = x; v.defaultPlaybackRate = x; return true; } catch (e) { return false; } },
       stop: function () {
         try { v.pause(); } catch (e) {}
@@ -128,8 +149,11 @@
       }
     };
   }
-  var LANGS = { eng: 'English', en: 'English', per: 'Persian', fas: 'Persian', fa: 'Persian', fre: 'French', fra: 'French', ger: 'German', deu: 'German', spa: 'Spanish', jpn: 'Japanese', ja: 'Japanese', kor: 'Korean', tur: 'Turkish', ara: 'Arabic', rus: 'Russian' };
-  function langName(l) { if (!l) return ''; var s = String(l).toLowerCase(); return LANGS[s] || LANGS[s.slice(0, 3)] || String(l); }
+  var LANGS = { eng: 'English', en: 'English', per: 'Persian', fas: 'Persian', fa: 'Persian', fre: 'French', fra: 'French', fr: 'French', ger: 'German', deu: 'German', de: 'German', spa: 'Spanish', es: 'Spanish', jpn: 'Japanese', ja: 'Japanese', kor: 'Korean', ko: 'Korean', tur: 'Turkish', tr: 'Turkish', ara: 'Arabic', ar: 'Arabic', rus: 'Russian', ru: 'Russian',
+    ita: 'Italian', it: 'Italian', por: 'Portuguese', pt: 'Portuguese', dut: 'Dutch', nld: 'Dutch', nl: 'Dutch', pol: 'Polish', pl: 'Polish', swe: 'Swedish', sv: 'Swedish', dan: 'Danish', da: 'Danish', nor: 'Norwegian', nob: 'Norwegian', no: 'Norwegian', nb: 'Norwegian', fin: 'Finnish', fi: 'Finnish',
+    gre: 'Greek', ell: 'Greek', el: 'Greek', heb: 'Hebrew', he: 'Hebrew', hin: 'Hindi', hi: 'Hindi', chi: 'Chinese', zho: 'Chinese', zh: 'Chinese', cze: 'Czech', ces: 'Czech', cs: 'Czech', hun: 'Hungarian', hu: 'Hungarian', rum: 'Romanian', ron: 'Romanian', ro: 'Romanian',
+    tha: 'Thai', th: 'Thai', ind: 'Indonesian', id: 'Indonesian', may: 'Malay', msa: 'Malay', ms: 'Malay', vie: 'Vietnamese', vi: 'Vietnamese', ukr: 'Ukrainian', uk: 'Ukrainian', hrv: 'Croatian', hr: 'Croatian', bul: 'Bulgarian', bg: 'Bulgarian' };
+  function langName(l) { if (!l) return ''; var s = String(l).toLowerCase().split(/[-_]/)[0]; return LANGS[s] || LANGS[s.slice(0, 3)] || String(l); }
 
   /* m3u8 may be a string, or an array of quality entries {label, default|6ch|2ch} (original app maps over it, 'Auto' = adaptive). */
   function entryUrl(e) {
@@ -217,6 +241,9 @@
     var m = /^(?:(\d+):)?(\d+):(\d+)[.,](\d+)$/.exec(s.trim()); if (!m) return null;
     return (+m[1] || 0) * 3600 + (+m[2]) * 60 + (+m[3]) + Number('0.' + m[4]);
   }
+  function cleanCue(t) {
+    return t.replace(/\\N/gi, '\n').replace(/<[^>]+>/g, '').replace(/\{\\[^}]*\}/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
+  }
   P.parseVTT = function (text) {
     var cues = [], blocks = text.replace(/\r/g, '').replace(/^﻿/, '').split(/\n\n+/);
     blocks.forEach(function (b) {
@@ -225,15 +252,18 @@
       if (i >= lines.length) return;
       var parts = lines[i].split('-->'), s = ts(parts[0]), e = ts(parts[1].trim().split(/\s+/)[0]);
       if (s === null || e === null) return;
-      var txt = lines.slice(i + 1).join('\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\{\\an?\d\}/g, '');
+      var txt = cleanCue(lines.slice(i + 1).join('\n'));
       cues.push({ s: s, e: e, t: txt });
     });
     cues.sort(function (a, b) { return a.s - b.s; });
     return cues;
   };
+  // lang: 'off', a 30nama subtitle ('en' / 'fa'), or 'f:<track index>' for a track inside the download file
   P.setSub = function (lang) {
-    P.subLang = lang; P.cues = []; $('subtitle').textContent = '';
-    if (lang === 'off') return Promise.resolve();
+    P.subLang = lang; P.cues = []; P.fileCue = null; $('subtitle').textContent = ''; $('subtitle')._t = '';
+    var file = lang.indexOf('f:') === 0;
+    if (P.be) P.be.setText(file ? Number(lang.slice(2)) : null);
+    if (lang === 'off' || file) return Promise.resolve();
     var item = P.items[P.index], u = item && item.file && subUrl(item.file.subtitle && item.file.subtitle[lang]);
     if (!u) return Promise.resolve();
     if (P.subCache[u]) { P.cues = P.subCache[u]; return Promise.resolve(); }
@@ -253,9 +283,19 @@
     var ks = Object.keys(m); while (ks.length > 300) delete m[ks.shift()];
     N.store.set('subOff', m); P.subOffV = v; renderSub(P.be ? P.be.time() : 0);
   };
+  // AVPlay passes each line of a file track when it is due, with its duration (ms; values under 100 are taken as seconds)
+  P.onFileSub = function (text, dur) {
+    if (!P.be || P.subLang.indexOf('f:') !== 0) return;
+    var t = P.be.time(), d = dur > 0 ? (dur < 100 ? dur : dur / 1000) : 4;
+    text = cleanCue(String(text || '')).trim();
+    P.fileCue = text ? { s: t, e: t + d, t: text } : null;
+    renderSub(t);
+  };
   function renderSub(t) {
-    var cs = P.cues, txt = ''; t -= P.subOffV || 0;
-    if (cs.length) {
+    var cs = P.cues, txt = '', fc = P.fileCue;
+    if (P.subLang.indexOf('f:') === 0) { if (fc && t >= fc.s - 0.5 && t < fc.e) txt = fc.t; } // a seek back past the line hides it
+    else if (cs.length) {
+      t -= P.subOffV || 0;
       var lo = 0, hi = cs.length - 1, idx = -1;
       while (lo <= hi) { var mid = (lo + hi) >> 1; if (cs[mid].s <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1; }
       for (var j = idx; j >= 0 && j > idx - 4; j--) if (cs[j].e > t) { txt = cs[j].t; break; }
@@ -266,6 +306,33 @@
     var s = item && item.file && item.file.subtitle, out = [];
     if (s) ['en', 'fa'].forEach(function (l) { if (subUrl(s[l])) out.push(l); });
     return out;
+  }
+  function normLang(l) {
+    var s = String(l || '').toLowerCase();
+    if (/^(en|eng|english)\b/.test(s)) return 'en';
+    if (/^(fa|fas|per|persian|farsi)\b/.test(s)) return 'fa';
+    return s.slice(0, 3);
+  }
+  function subName(l) { return l === 'en' ? N.t('english') : l === 'fa' ? N.t('persian') : langName(l); }
+  // AVPlay's text tracks, named from the MKV header: matched in order, when the counts agree (all subtitle tracks, or only the text ones)
+  function fileTracks() {
+    if (!P.curDirect || !P.be) return [];
+    var ft = P.be.textTracks().sort(function (a, b) { return a.id - b.id; }), mk = P.mkvSubs || [];
+    var tx = mk.filter(function (t) { return /^S_(TEXT|ASS|SSA)/i.test(t.codec); });
+    var src = mk.length === ft.length ? mk : tx.length === ft.length ? tx : null;
+    return ft.map(function (t, k) { var m = src && src[k]; return { id: t.id, lang: m ? m.lang : t.lang, name: m ? m.name : '', forced: !!(m && m.forced) }; });
+  }
+  // wanted language -> a track inside the download file first (timed to that file; full over forced, plain over SDH), else 30nama's subtitle
+  function pickSub(item) {
+    var w = P.subWant, best = null;
+    if (!w || w === 'off') return 'off';
+    fileTracks().forEach(function (t) {
+      if (normLang(t.lang) !== w) return;
+      var sc = (t.forced || /forced/i.test(t.name) ? 0 : 2) + (/sdh|\bcc\b|hearing/i.test(t.name) ? 0 : 1);
+      if (!best || sc > best.sc) best = { sc: sc, id: t.id };
+    });
+    if (best) return 'f:' + best.id;
+    return availableSubs(item).indexOf(w) >= 0 ? w : 'off';
   }
 
   /* ---------- lifecycle ---------- */
@@ -304,7 +371,8 @@
     if (P.be) P.be.stop();
     if (!o.keepFail) P.failed = {};
     if (!o.keepSub) P.speed = 1; // speed resets per playback (new title / episode); quality switches and fallbacks keep it
-    P.index = i; P.paused = false; P.cues = []; P.subLang = o.keepSub ? P.subLang : N.store.get('sub', 'off');
+    P.index = i; P.paused = false; P.cues = []; P.subLang = 'off'; P.fileCue = null;
+    if (!o.keepSub) P.subWant = N.store.get('sub', 'off');
     $('subtitle').textContent = ''; P.hideSkip(); P.hideUpNext(true); P.closeEps(true);
     var m3u8 = o.url || (item.file && P.pickUrl(item.file.m3u8));
     if (typeof m3u8 === 'string') m3u8 = trim(m3u8);
@@ -329,6 +397,12 @@
     P.resume = null;
     if (o.start !== undefined) start = o.start;
     P.curUrl = m3u8; P.curDirect = isDirectUrl(m3u8); P.loadStart = start; P.subOffV = P.subOff();
+    P.mkvSubs = []; P.subAuto = true;
+    if (P.curDirect) N.direct.mkvSubs(m3u8).then(function (l) { // header may arrive after playback starts: re-pick then
+      if (P.curUrl !== m3u8 || !P.open) return;
+      P.mkvSubs = l;
+      if (!P.loading && P.subAuto) { var s = pickSub(item); if (s !== P.subLang) P.setSub(s); }
+    });
     P.be = hasAV() ? avBackend() : videoBackend();
     P.spin(true); P.glyph(false);
     clearTimeout(P.loadT);
@@ -337,9 +411,7 @@
     P.loading = true;
     try { P.be.load(m3u8, start, function () {
       P.loading = false; clearTimeout(P.loadT);
-      var subs = availableSubs(item);
-      var want = P.subLang; if (want !== 'off' && subs.indexOf(want) < 0) want = 'off';
-      P.setSub(want); P.applySpeed(P.speed, true); P.showOsd();
+      P.setSub(pickSub(item)); P.applySpeed(P.speed, true); P.showOsd();
       // The first regular heartbeat is 10 s away. Report shortly after playback
       // begins so a newly autoplayed episode is persisted even when it is exited
       // before that first heartbeat.
@@ -566,7 +638,7 @@
     function opts(list, onPick) {
       return function () {
         list.forEach(function (o) {
-          var b = N.el('div', 'opt f fl' + (o.sel ? ' sel' : '')); b.appendChild(N.ui.icon('check')); b.appendChild(N.el('span', '', o.label));
+          var b = N.el('div', 'opt f fl' + (o.sel ? ' sel' : '')); b.appendChild(N.ui.icon('check')); b._mq = ui.mq(o.label); b.appendChild(b._mq);
           b.onclick = function () { onPick(o); P.closeMenu(); };
           w.appendChild(b);
         });
@@ -596,23 +668,36 @@
     var audio = P.be.audioTracks();
     if (audio.length) tab('audio', 'audio', N.t('audio'), opts(audio, function (o) { P.be.setAudio(o.id); }));
     tab('speed', 'speed', N.t('speed'), opts([1, 1.25, 1.5, 2].map(function (x) { return { id: x, label: x + 'x', sel: P.speed === x }; }), function (o) { P.applySpeed(o.id); }));
-    var sopts = [{ id: 'off', label: N.t('off'), sel: P.subLang === 'off' }];
-    availableSubs(item).forEach(function (l) { sopts.push({ id: l, label: l === 'en' ? N.t('english') : N.t('persian'), sel: P.subLang === l }); });
-    var subFill = opts(sopts, function (o) { N.store.set('sub', o.id); P.setSub(o.id); });
+    var sopts = [{ id: 'off', want: 'off', label: N.t('off'), sel: P.subLang === 'off' }];
+    availableSubs(item).forEach(function (l) { sopts.push({ id: l, want: l, label: subName(l), sel: P.subLang === l }); });
+    fileTracks().forEach(function (t, k) {
+      var l = normLang(t.lang), id = 'f:' + t.id, name = subName(l) || N.t('subtitles') + ' ' + (k + 1), parts = [name];
+      if (t.name && t.name.toLowerCase() !== name.toLowerCase()) parts.push(t.name);
+      if (t.forced && !/forced/i.test(t.name)) parts.push(N.t('subForced'));
+      parts.push(N.t('subInFile'));
+      sopts.push({ id: id, want: l, label: parts.join(' · '), sel: P.subLang === id });
+    });
+    var subFill = opts(sopts, function (o) {
+      P.subWant = o.want; P.subAuto = false; if (/^(off|en|fa)$/.test(o.want)) N.store.set('sub', o.want);
+      P.setSub(o.id);
+    });
     tab('subs', 'cc', N.t('subtitles'), function () {
       subFill();
       if (P.subLang === 'off') return;
+      if (P.subLang.indexOf('f:') < 0) syncRow(); // file tracks are timed to the file
+      // color / brightness: left/right step, applied live; brightness stops at the ends, color wraps
+      var recolor = function () { $('subtitle').style.color = P.subColor(); };
+      stepRow(N.t('subColor'), P.subColors(), function () { return N.store.get('subColor', '#ffffff'); }, function (v) { N.store.set('subColor', v); recolor(); }, true);
+      stepRow(N.t('subBright'), P.subDims(), P.subDimGet, function (v) { N.store.set('subDim', v); recolor(); }, false);
+    });
+    function syncRow() {
       var r = N.el('div', 'opt f fl sync'), val = N.el('span', 'v');
       var paint = function () { var v = P.subOffV || 0; val.textContent = '\u2039 ' + (v > 0 ? '+' : '') + v.toFixed(1) + 's \u203a'; };
       r.appendChild(N.ui.icon('check')); r.appendChild(N.el('span', '', N.t('subSync'))); r.appendChild(val); paint();
       r.onnav = function (dir) { if (dir === 'left' || dir === 'right') { P.setSubOff((P.subOffV || 0) + 0.5 * ui.step(dir)); paint(); return true; } return false; };
       r.onclick = function () { P.setSubOff(0); paint(); };
       w.appendChild(r);
-      // color / brightness: left/right step, applied live; brightness stops at the ends, color wraps
-      var recolor = function () { $('subtitle').style.color = P.subColor(); };
-      stepRow(N.t('subColor'), P.subColors(), function () { return N.store.get('subColor', '#ffffff'); }, function (v) { N.store.set('subColor', v); recolor(); }, true);
-      stepRow(N.t('subBright'), P.subDims(), P.subDimGet, function (v) { N.store.set('subDim', v); recolor(); }, false);
-    });
+    }
     if (N.snap.can()) tab('photo', 'camera', N.t('photoMode'), function () {
       var b = N.el('div', 'opt f fl'); b.appendChild(N.ui.icon('camera')); b.appendChild(N.el('span', '', N.t('pmOpen')));
       b.onclick = function () { N.snap.open(); };
