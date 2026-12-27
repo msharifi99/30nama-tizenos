@@ -409,6 +409,7 @@ OSD states: **hidden** → **peek** (any key: top and bottom chrome, auto-hide a
 **Subtitles:**
 - Vz 500, the size from settings, text-1, with `text-shadow:0 0 4px #000,0 2px 6px #000`. Use `line-height:1.4`, and 1.6 for fa.
 - Position: bottom 110px. While the OSD is visible, subtitles move up with `translateY(-150px)` over 240ms so they never collide with the scrubber.
+- Sources: 30nama's English/Persian files, plus (TV player, download files) subtitle tracks muxed into the file, listed as "<Language> · In file". For a download file, a file track in the preferred language wins over 30nama's file, since it is timed to that file. File tracks have no sync row.
 
 **Audio and subtitle menu** (Up):
 - An end-side sheet, 640x1080, `rgba(14,16,22,.96)`, sliding `translateX(calc(var(--dir)*100%))→0`, 420ms emph.
