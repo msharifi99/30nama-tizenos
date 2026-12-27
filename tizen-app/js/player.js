@@ -80,8 +80,10 @@
         try {
           var info = av.getTotalTrackInfo();
           for (var i = 0; i < info.length; i++) if (info[i].type === 'TEXT') {
-            var x = {}; try { x = JSON.parse(info[i].extra_info) || {}; } catch (e) {}
-            out.push({ id: info[i].index, lang: x.track_lang || x.language || '' });
+            var x = info[i].extra_info;
+            if (typeof x === 'string') { try { x = JSON.parse(x); } catch (e) { x = null; } }
+            x = x || {};
+            out.push({ id: info[i].index, lang: x.track_lang || x.language || x.lang || x.track_language || x.language_code || '' });
           }
         } catch (e) {}
         return out;
@@ -304,8 +306,8 @@
   }
   function normLang(l) {
     var s = String(l || '').toLowerCase();
-    if (/^(en|eng)\b/.test(s)) return 'en';
-    if (/^(fa|fas|per)\b/.test(s)) return 'fa';
+    if (/^(en|eng|english)\b/.test(s)) return 'en';
+    if (/^(fa|fas|per|persian|farsi)\b/.test(s)) return 'fa';
     return s.slice(0, 3);
   }
   function subName(l) { return l === 'en' ? N.t('english') : l === 'fa' ? N.t('persian') : langName(l); }
