@@ -229,6 +229,66 @@
     });
   };
   // long: downloads are the only playable source, so wait for them (otherwise they are optional and capped at 6 s)
+  // Subtitle tracks of an MKV, read from its header (AVPlay reports them without language or name).
+  // Fetches the first 1 MB and walks EBML: Segment > Tracks > TrackEntry. Resolves [] when not found.
+  var mkvCache = {};
+  D.mkvSubs = function (url) {
+    if (!/\.mkv([?#]|$)/i.test(url)) return Promise.resolve([]);
+    if (mkvCache[url]) return mkvCache[url];
+    mkvCache[url] = fetch(N.proxied(url), { headers: { Range: 'bytes=0-1048575' } })
+      .then(function (r) { return r.arrayBuffer(); })
+      .then(function (ab) { return mkvTracks(new Uint8Array(ab)).filter(function (t) { return t.type === 0x11; }); })
+      .catch(function () { return []; });
+    return mkvCache[url];
+  };
+  function vint(b, p, keepMarker) {
+    var first = b[p], len = 1, mask = 0x80;
+    while (len <= 8 && !(first & mask)) { len++; mask >>= 1; }
+    if (len > 8 || p + len > b.length) return null;
+    var v = keepMarker ? first : first & (mask - 1), unknown = (first & (mask - 1)) === mask - 1;
+    for (var i = 1; i < len; i++) { v = v * 256 + b[p + i]; if (b[p + i] !== 0xff) unknown = false; }
+    return { v: v, len: len, unknown: !keepMarker && unknown };
+  }
+  // calls fn(id, dataStart, dataEnd) for each child in [p, end); stops at the first element cut off by the buffer
+  function children(b, p, end, fn) {
+    while (p < end) {
+      var id = vint(b, p, true); if (!id) return;
+      var sz = vint(b, p + id.len, false); if (!sz) return;
+      var ds = p + id.len + sz.len, de = sz.unknown ? end : ds + sz.v;
+      if (fn(id.v, ds, Math.min(de, b.length), de > b.length) === false) return;
+      p = de;
+    }
+  }
+  function str(b, s, e) { try { return new TextDecoder('utf-8').decode(b.subarray(s, e)).replace(/\0+$/, ''); } catch (x) { return ''; } }
+  function uint(b, s, e) { var v = 0; for (var i = s; i < e; i++) v = v * 256 + b[i]; return v; }
+  function mkvTracks(b) {
+    var out = [];
+    children(b, 0, b.length, function (id, s, e) {
+      if (id !== 0x18538067) return; // Segment
+      children(b, s, e, function (cid, cs, ce, cut) {
+        if (cid === 0x1F43B675) return false; // first Cluster: no Tracks before it
+        if (cid !== 0x1654AE6B || cut) return;
+        children(b, cs, ce, function (tid, ts, te) {
+          if (tid !== 0xAE) return;
+          var t = { type: 0, lang: 'eng', name: '', codec: '', forced: false, def: true }, bcp = '';
+          children(b, ts, te, function (fid, fs, fe) {
+            if (fid === 0x83) t.type = uint(b, fs, fe);
+            else if (fid === 0x86) t.codec = str(b, fs, fe);
+            else if (fid === 0x22B59C) t.lang = str(b, fs, fe);
+            else if (fid === 0x22B59D) bcp = str(b, fs, fe);
+            else if (fid === 0x536E) t.name = str(b, fs, fe);
+            else if (fid === 0x55AA) t.forced = !!uint(b, fs, fe);
+            else if (fid === 0x88) t.def = !!uint(b, fs, fe);
+          });
+          if (bcp) t.lang = bcp;
+          out.push(t);
+        });
+        return false;
+      });
+      return false;
+    });
+    return out;
+  }
   D.fetch = function (post, wantStream, long) {
     var free = post.options && post.options.free_download;
     if (!(wantStream || free)) return Promise.resolve([]);

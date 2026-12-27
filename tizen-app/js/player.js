@@ -149,8 +149,11 @@
       }
     };
   }
-  var LANGS = { eng: 'English', en: 'English', per: 'Persian', fas: 'Persian', fa: 'Persian', fre: 'French', fra: 'French', ger: 'German', deu: 'German', spa: 'Spanish', jpn: 'Japanese', ja: 'Japanese', kor: 'Korean', tur: 'Turkish', ara: 'Arabic', rus: 'Russian' };
-  function langName(l) { if (!l) return ''; var s = String(l).toLowerCase(); return LANGS[s] || LANGS[s.slice(0, 3)] || String(l); }
+  var LANGS = { eng: 'English', en: 'English', per: 'Persian', fas: 'Persian', fa: 'Persian', fre: 'French', fra: 'French', fr: 'French', ger: 'German', deu: 'German', de: 'German', spa: 'Spanish', es: 'Spanish', jpn: 'Japanese', ja: 'Japanese', kor: 'Korean', ko: 'Korean', tur: 'Turkish', tr: 'Turkish', ara: 'Arabic', ar: 'Arabic', rus: 'Russian', ru: 'Russian',
+    ita: 'Italian', it: 'Italian', por: 'Portuguese', pt: 'Portuguese', dut: 'Dutch', nld: 'Dutch', nl: 'Dutch', pol: 'Polish', pl: 'Polish', swe: 'Swedish', sv: 'Swedish', dan: 'Danish', da: 'Danish', nor: 'Norwegian', nob: 'Norwegian', no: 'Norwegian', nb: 'Norwegian', fin: 'Finnish', fi: 'Finnish',
+    gre: 'Greek', ell: 'Greek', el: 'Greek', heb: 'Hebrew', he: 'Hebrew', hin: 'Hindi', hi: 'Hindi', chi: 'Chinese', zho: 'Chinese', zh: 'Chinese', cze: 'Czech', ces: 'Czech', cs: 'Czech', hun: 'Hungarian', hu: 'Hungarian', rum: 'Romanian', ron: 'Romanian', ro: 'Romanian',
+    tha: 'Thai', th: 'Thai', ind: 'Indonesian', id: 'Indonesian', may: 'Malay', msa: 'Malay', ms: 'Malay', vie: 'Vietnamese', vi: 'Vietnamese', ukr: 'Ukrainian', uk: 'Ukrainian', hrv: 'Croatian', hr: 'Croatian', bul: 'Bulgarian', bg: 'Bulgarian' };
+  function langName(l) { if (!l) return ''; var s = String(l).toLowerCase().split(/[-_]/)[0]; return LANGS[s] || LANGS[s.slice(0, 3)] || String(l); }
 
   /* m3u8 may be a string, or an array of quality entries {label, default|6ch|2ch} (original app maps over it, 'Auto' = adaptive). */
   function entryUrl(e) {
@@ -311,11 +314,24 @@
     return s.slice(0, 3);
   }
   function subName(l) { return l === 'en' ? N.t('english') : l === 'fa' ? N.t('persian') : langName(l); }
-  // wanted language -> a track inside the download file first (timed to that file), else 30nama's subtitle
+  // AVPlay's text tracks, named from the MKV header: matched in order, when the counts agree (all subtitle tracks, or only the text ones)
+  function fileTracks() {
+    if (!P.curDirect || !P.be) return [];
+    var ft = P.be.textTracks().sort(function (a, b) { return a.id - b.id; }), mk = P.mkvSubs || [];
+    var tx = mk.filter(function (t) { return /^S_(TEXT|ASS|SSA)/i.test(t.codec); });
+    var src = mk.length === ft.length ? mk : tx.length === ft.length ? tx : null;
+    return ft.map(function (t, k) { var m = src && src[k]; return { id: t.id, lang: m ? m.lang : t.lang, name: m ? m.name : '', forced: !!(m && m.forced) }; });
+  }
+  // wanted language -> a track inside the download file first (timed to that file; full over forced, plain over SDH), else 30nama's subtitle
   function pickSub(item) {
-    var w = P.subWant, ft = P.curDirect ? P.be.textTracks() : [];
+    var w = P.subWant, best = null;
     if (!w || w === 'off') return 'off';
-    for (var i = 0; i < ft.length; i++) if (normLang(ft[i].lang) === w) return 'f:' + ft[i].id;
+    fileTracks().forEach(function (t) {
+      if (normLang(t.lang) !== w) return;
+      var sc = (t.forced || /forced/i.test(t.name) ? 0 : 2) + (/sdh|\bcc\b|hearing/i.test(t.name) ? 0 : 1);
+      if (!best || sc > best.sc) best = { sc: sc, id: t.id };
+    });
+    if (best) return 'f:' + best.id;
     return availableSubs(item).indexOf(w) >= 0 ? w : 'off';
   }
 
@@ -381,6 +397,12 @@
     P.resume = null;
     if (o.start !== undefined) start = o.start;
     P.curUrl = m3u8; P.curDirect = isDirectUrl(m3u8); P.loadStart = start; P.subOffV = P.subOff();
+    P.mkvSubs = []; P.subAuto = true;
+    if (P.curDirect) N.direct.mkvSubs(m3u8).then(function (l) { // header may arrive after playback starts: re-pick then
+      if (P.curUrl !== m3u8 || !P.open) return;
+      P.mkvSubs = l;
+      if (!P.loading && P.subAuto) { var s = pickSub(item); if (s !== P.subLang) P.setSub(s); }
+    });
     P.be = hasAV() ? avBackend() : videoBackend();
     P.spin(true); P.glyph(false);
     clearTimeout(P.loadT);
@@ -648,12 +670,15 @@
     tab('speed', 'speed', N.t('speed'), opts([1, 1.25, 1.5, 2].map(function (x) { return { id: x, label: x + 'x', sel: P.speed === x }; }), function (o) { P.applySpeed(o.id); }));
     var sopts = [{ id: 'off', want: 'off', label: N.t('off'), sel: P.subLang === 'off' }];
     availableSubs(item).forEach(function (l) { sopts.push({ id: l, want: l, label: subName(l), sel: P.subLang === l }); });
-    (P.curDirect ? P.be.textTracks() : []).forEach(function (t, k) {
-      var l = normLang(t.lang), id = 'f:' + t.id;
-      sopts.push({ id: id, want: l, label: (subName(l) || N.t('subtitles') + ' ' + (k + 1)) + ' · ' + N.t('subInFile'), sel: P.subLang === id });
+    fileTracks().forEach(function (t, k) {
+      var l = normLang(t.lang), id = 'f:' + t.id, name = subName(l) || N.t('subtitles') + ' ' + (k + 1), parts = [name];
+      if (t.name && t.name.toLowerCase() !== name.toLowerCase()) parts.push(t.name);
+      if (t.forced && !/forced/i.test(t.name)) parts.push(N.t('subForced'));
+      parts.push(N.t('subInFile'));
+      sopts.push({ id: id, want: l, label: parts.join(' · '), sel: P.subLang === id });
     });
     var subFill = opts(sopts, function (o) {
-      P.subWant = o.want; if (/^(off|en|fa)$/.test(o.want)) N.store.set('sub', o.want);
+      P.subWant = o.want; P.subAuto = false; if (/^(off|en|fa)$/.test(o.want)) N.store.set('sub', o.want);
       P.setSub(o.id);
     });
     tab('subs', 'cc', N.t('subtitles'), function () {
