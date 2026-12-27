@@ -638,7 +638,7 @@
     function opts(list, onPick) {
       return function () {
         list.forEach(function (o) {
-          var b = N.el('div', 'opt f fl' + (o.sel ? ' sel' : '')); b.appendChild(N.ui.icon('check')); b.appendChild(N.el('span', '', o.label));
+          var b = N.el('div', 'opt f fl' + (o.sel ? ' sel' : '')); b.appendChild(N.ui.icon('check')); b._mq = ui.mq(o.label); b.appendChild(b._mq);
           b.onclick = function () { onPick(o); P.closeMenu(); };
           w.appendChild(b);
         });

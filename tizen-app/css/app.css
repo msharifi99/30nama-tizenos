@@ -631,6 +631,7 @@ html[dir=rtl] #player-menu .h{padding-right:12px;padding-left:12px}
 #player-menu .opt{height:72px;display:flex;align-items:center;padding-left:64px;padding-right:20px;border-radius:var(--r-btn);font-size:var(--t-body-l);margin-bottom:6px;position:relative}
 html[dir=rtl] #player-menu .opt{padding-right:64px;padding-left:20px}
 #player-menu .opt .ico{position:absolute;left:20px;top:22px;font-size:28px;color:var(--accent);opacity:0}
+#player-menu .opt .mq{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 html[dir=rtl] #player-menu .opt .ico{left:auto;right:20px}
 #player-menu .opt.sel .ico{opacity:1}
 #player-menu .opt.sync .v{margin-left:auto;color:var(--text-2);font-variant-numeric:tabular-nums}
